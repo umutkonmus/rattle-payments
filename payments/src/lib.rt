@@ -1,0 +1,52 @@
+// Amounts are u64 minor units in one currency. All state is supplied by the caller.
+// Each return value is a complete, immutable state transition.
+
+// Per capture: (remaining refundable amount, highest accepted sequence, payout).
+// A rejected command does not consume a sequence number. Zero is reserved.
+#[total]
+pub fn refund(remaining: u64, last: u64, request: u64, amount: u64) -> (u64, u64, u64)
+    ensures budget { result.0 + result.2 ≡ remaining }
+    ensures monotone { last ≤ result.1 }
+    ensures replay { request ≤ last → result.2 ≡ 0 }
+    ensures empty { amount ≡ 0 → result.2 ≡ 0 }
+    ensures excess { remaining < amount → result.2 ≡ 0 }
+    ensures pay { last < request → 0 < amount → amount ≤ remaining → result.2 ≡ amount }
+    ensures skip { result.2 ≡ 0 → result.1 ≡ last }
+    ensures advance { 0 < result.2 → result.1 ≡ request }
+{
+    if request <= last { return (remaining, last, 0); }
+    if amount == 0 { return (remaining, last, 0); }
+    if amount > remaining { return (remaining, last, 0); }
+    (remaining - amount, request, amount)
+}
+
+// 250 basis points, rounded toward zero. Divide first to avoid gross * 250 overflow.
+#[total]
+pub fn commission(gross: u64) -> u64
+    ensures floor { result * 40 ≤ gross }
+    ensures tight { gross < result * 40 + 40 }
+    ensures bounded { result ≤ gross }
+    ensures rate { result ≡ gross / 40 }
+{
+    gross / 40
+}
+
+// Three distinct accounts. The sender pays the gross amount.
+// Result: (sender balance, recipient balance, platform balance, gross moved).
+#[total]
+pub fn transfer(sender: u64, recipient: u64, platform: u64, gross: u64) -> (u64, u64, u64, u64)
+    ensures conserve { result.0 + result.1 + result.2 ≡ sender + recipient + platform }
+    ensures debit { result.0 + result.3 ≡ sender }
+    ensures fees { result.2 ≡ platform + (result.3 / 40) }
+    ensures credit { result.1 + (result.3 / 40) ≡ recipient + result.3 }
+    ensures atomic { 0 < result.3 → result.3 ≡ gross }
+    ensures reject { sender < gross → result.3 ≡ 0 }
+    ensures settle { gross ≤ sender → recipient + gross ≤ 18446744073709551615 + (gross / 40) → platform + (gross / 40) ≤ 18446744073709551615 → result.3 ≡ gross }
+{
+    if sender < gross { return (sender, recipient, platform, 0); }
+    let fee = commission(gross);
+    let net = gross - fee;
+    if 18446744073709551615 - recipient < net { return (sender, recipient, platform, 0); }
+    if 18446744073709551615 - platform < fee { return (sender, recipient, platform, 0); }
+    (sender - gross, recipient + net, platform + fee, gross)
+}
