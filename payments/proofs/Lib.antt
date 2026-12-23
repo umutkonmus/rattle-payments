@@ -1,0 +1,2 @@
+-- Ask AnTT to discharge the contracts and arithmetic safety obligations.
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
