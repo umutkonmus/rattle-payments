@@ -1,0 +1,47 @@
+#![dialect(Rust)]
+
+// Demonstrate the state that the caller must persist between refund attempts.
+fn show_refund(label: &str, r: (u64, u64, u64)) {
+    println!("{} {} {} {}", label, r.0, r.1, r.2);
+}
+
+fn show_transfer(label: &str, t: (u64, u64, u64, u64)) {
+    println!("{} {} {} {} {}", label, t.0, t.1, t.2, t.3);
+}
+
+fn main() {
+    let max = 18446744073709551615u64;
+    println!("REFUND remaining last paid");
+    let first = payments::refund(2500, 0, 1, 800);
+    show_refund("partial", first);
+    let retry = payments::refund(first.0, first.1, 1, 800);
+    show_refund("duplicate", retry);
+    let second = payments::refund(retry.0, retry.1, 2, 500);
+    show_refund("second", second);
+    show_refund("late-retry", payments::refund(second.0, second.1, 1, 800));
+    show_refund("same-id-other-amount", payments::refund(1200, 2, 2, 50));
+    show_refund("zero", payments::refund(1200, 2, 3, 0));
+    let declined = payments::refund(1200, 2, 3, 1201);
+    show_refund("over", declined);
+    let final_payment = payments::refund(declined.0, declined.1, 3, 1200);
+    show_refund("exact", final_payment);
+    show_refund("empty", payments::refund(final_payment.0, final_payment.1, 4, 1));
+    show_refund("last-id", payments::refund(max, max, max, 1));
+    show_refund("max-refund", payments::refund(max, 0, 1, max));
+
+    println!("FEE gross commission");
+    println!("below 39 {}", payments::commission(39));
+    println!("threshold 40 {}", payments::commission(40));
+    println!("rounded 199 {}", payments::commission(199));
+    println!("max-fee {} {}", max, payments::commission(max));
+
+    println!("TRANSFER sender recipient platform moved");
+    show_transfer("normal", payments::transfer(10000, 200, 0, 2500));
+    show_transfer("all", payments::transfer(40, 0, 0, 40));
+    show_transfer("zero-send", payments::transfer(12, 5, 1, 0));
+    show_transfer("short", payments::transfer(50, 5, 1, 51));
+    show_transfer("recipient-full", payments::transfer(50, max, 0, 40));
+    show_transfer("platform-full", payments::transfer(50, 0, max, 40));
+    show_transfer("exact-room", payments::transfer(40, max - 39, max - 1, 40));
+    show_transfer("max-send", payments::transfer(max, 0, 0, max));
+}
